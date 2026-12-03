@@ -703,6 +703,47 @@ html[data-layout="landscape"] .lineup .ht-card{min-height:68px;}
   html[data-layout="portrait"] .game .col .pc.court-card,
   html[data-layout="portrait"] .game .col .pc.bench-card{flex:none;height:auto;min-height:0;justify-content:start;gap:3px;padding:5px 7px;}
 }
+.game .court-card .stat-stint{display:none;}
+.lineup .ht-card{flex:none;flex-direction:column;align-items:stretch;padding:7px 9px;gap:5px;min-height:148px;}
+.lineup .lineup-player{min-height:0;min-width:0;padding:0;display:block;font:inherit;overflow:hidden;}
+.lineup .cname{font-size:18px;}
+.lineup .cstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;overflow:visible;margin:0;}
+.lineup .pc .sv{font-size:22px;line-height:1;letter-spacing:0;}
+.lineup .pc .stat-played .sv{font-size:28px;}
+.lineup .pc .sk{font-size:9px;letter-spacing:0;}
+.lineup .pc .fr{gap:3px;flex-wrap:wrap;}
+.lineup .pc .fd{width:20px;height:20px;}
+.lineup .pc{min-height:184px;}
+.lineup .pc.bench-card{height:auto;overflow:visible;}
+.lineup .pc.bench-card .ctop,.lineup .pc.bench-card .cstats{margin:0;}
+.lineup .ctop{margin:0;}
+html[data-layout="landscape"] :is(.cols,.lineup .ht-cols){display:grid;grid-template-rows:minmax(0,var(--court-size,1fr)) minmax(0,var(--bench-size,1fr));align-content:stretch;min-height:0;overflow:hidden;gap:6px;}
+html[data-layout="landscape"] :is(.cols .col,.lineup .ht-col){grid-template-rows:auto repeat(var(--group-rows,1),minmax(var(--card-min,148px),1fr));align-content:stretch;overflow-y:auto;min-height:0;gap:5px;}
+html[data-layout="landscape"] :is(.cols,.lineup) .pc{min-height:0;height:auto;justify-content:space-between;gap:5px;padding:7px 9px;overflow:hidden;}
+html[data-layout="landscape"] :is(.cols,.lineup) .cstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;margin:0;overflow:visible;}
+html[data-layout="landscape"] :is(.cols,.lineup) .stat{min-width:0;justify-content:flex-end;}
+html[data-layout="landscape"] :is(.cols,.lineup) .sv{font-size:var(--timer-size,26px);white-space:nowrap;letter-spacing:0;line-height:1;}
+html[data-layout="landscape"] :is(.cols,.lineup) .stat-played .sv{font-size:var(--played-size,36px);}
+html[data-layout="landscape"] :is(.cols,.lineup) .sk{font-size:9px;letter-spacing:0;}
+html[data-layout="landscape"] :is(.cols,.lineup) .court-card .stat-stint{display:flex;}
+html[data-layout="landscape"] :is(.cols,.lineup) .fr{gap:3px;flex-wrap:nowrap;}
+html[data-layout="landscape"] :is(.cols,.lineup) .fl{font-size:9px;}
+html[data-layout="landscape"] :is(.cols,.lineup) .fd{width:20px;height:20px;}
+html[data-layout="landscape"] .lineup-empty{grid-column:1/-1;}
+html[data-layout="landscape"] .lineup .ht-footer{padding-top:6px;padding-bottom:6px;}
+html[data-layout="landscape"] .lineup .timeout-summary{display:flex;flex-wrap:wrap;gap:2px 24px;padding:2px 0;font-size:10px;line-height:1.3;}
+html[data-layout="landscape"] .lineup .timeout-summary br{display:none;}
+html[data-layout="landscape"] .lineup .lineup-times{padding:2px 0;font-size:11px;}
+html[data-layout="landscape"] .lineup .lineup-status{padding:3px;}
+html[data-layout="landscape"] .lineup .ht-start{min-height:48px;padding:8px;}
+.lineup .ctop{min-height:24px;align-items:center;}
+.lineup .lineup-hint{min-height:10px;font-size:8px;line-height:10px;margin:0;}
+html[data-layout="landscape"] [data-card-density="compact"] .pc{padding:5px 7px;gap:3px;}
+html[data-layout="landscape"] [data-card-density="compact"] .ctop{min-height:22px;}
+html[data-layout="landscape"] [data-card-density="compact"] .cname{font-size:17px;}
+html[data-layout="landscape"] [data-card-density="compact"] .cstats{gap:4px 8px;}
+html[data-layout="landscape"] [data-card-density="compact"] .sk{font-size:8px;line-height:1.1;}
+html[data-layout="landscape"] [data-card-density="compact"] .fd{width:18px;height:18px;}
 </style>
 </head>
 <body>
@@ -726,7 +767,7 @@ html[data-layout="landscape"] .lineup .ht-card{min-height:68px;}
 // ═══════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════
-const APP_VERSION = '2026.11.28.4';
+const APP_VERSION = '2026.12.03.1';
 const COURT_SIZE = 5;
 const PLAYER_STATS = [
   ['miss','Missed Shot','Miss'],
@@ -1442,17 +1483,18 @@ function updateAlertBar(){
 // ═══════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════
-function courtPlayers(){ return S.players.filter(p=>p.onCourt).sort((a,b)=>a.playTime-b.playTime); }
-function benchPlayers(){ return S.players.filter(p=>!p.onCourt).sort((a,b)=>b.benchStint-a.benchStint); }
+function byPlayedDesc(a,b){ return b.playTime-a.playTime||a.id-b.id; }
+function courtPlayers(){ return S.players.filter(p=>p.onCourt).sort(byPlayedDesc); }
+function benchPlayers(){ return S.players.filter(p=>!p.onCourt).sort(byPlayedDesc); }
 function highlightCourt(){
   if(!S.showRecommended) return new Set();
   const sps=getCurrSps();
-  return new Set(courtPlayers().slice(-sps).map(p=>p.id));
+  return new Set(courtPlayers().slice(0,sps).map(p=>p.id));
 }
 function highlightBench(){
   if(!S.showRecommended) return new Set();
   const sps=getCurrSps();
-  return new Set(benchPlayers().filter(p=>p.fouls<5).slice(0,sps).map(p=>p.id));
+  return new Set(benchPlayers().filter(p=>p.fouls<5).sort((a,b)=>b.benchStint-a.benchStint||byPlayedDesc(a,b)).slice(0,sps).map(p=>p.id));
 }
 
 // ── Sub Plan Helpers ──
@@ -2487,11 +2529,11 @@ function toggleFoul(pid, dot){
     S.statLog=removeFoulEvents(S.statLog,pid,p.fouls-newFouls);
   }
   p.fouls=newFouls;
-  if(newFouls>=5&&p.onCourt){ p.onCourt=false; }
+  if(newFouls>=5){ p.onCourt=false; S.lineupDraft?.delete(pid); }
   S.selCourt.delete(pid); S.selBench.delete(pid);
   saveState();
   writeCrashSnapshot();
-  renderGame();
+  if(S.lineupMode||isBetweenPeriods()) renderLineup(); else renderGame();
 }
 
 function currentCourtIds(){
@@ -2665,7 +2707,7 @@ function exportReport(){
 function foulDotsHTML(pid, fouls){
   let h=`<div class="fr" onclick="event.stopPropagation()"><span class="fl">Fouls</span>`;
   for(let i=0;i<5;i++){
-    h+=`<button class="fd${fouls>i?' on':''}" onclick="event.stopPropagation();toggleFoul(${pid},${i})"></button>`;
+    h+=`<button type="button" class="fd${fouls>i?' on':''}" aria-label="${escapeHTML(S.players.find(p=>p.id===pid)?.name||'Player')}: ${i+1} foul${i?'s':''}" aria-pressed="${fouls>i}" onclick="event.stopPropagation();toggleFoul(${pid},${i})"></button>`;
   }
   if(fouls>=5) h+=`<span class="fotag">OUT</span>`;
   h+=`</div>`;
@@ -2675,6 +2717,16 @@ function foulDotsHTML(pid, fouls){
 function playerLabelHTML(name){
   const parts=name.trim().match(/^(.*?)\s+(#\S+)$/);
   return `<span class="player-name-text">${escapeHTML(parts?parts[1]:name)}</span>${parts?`<span class="player-jersey">${escapeHTML(parts[2])}</span>`:''}`;
+}
+
+function playerStatsHTML(p,role,{targetTime,remPP}){
+  const fc=p.fouls<5?p.playTime+remPP:null;
+  return `<div class="cstats">
+    <div class="stat stat-played"><span id="pt-${p.id}" class="sv svg">${fmt(p.playTime)}</span><span class="sk">Played</span></div>
+    <div class="stat stat-forecast"><span id="fc-${p.id}" class="sv" style="color:${fc===null?'var(--dim)':fcColor(fc,targetTime)}">${fc===null?'--:--':fmt(fc)}</span><span class="sk">Forecast</span></div>
+    <div class="stat stat-bench"><span id="bt-${p.id}" class="sv svb">${fmt(p.benchTime)}</span><span class="sk">${role==='bench'?'Total bench':'Bench'}</span></div>
+    <div class="stat stat-stint"><span id="bs-${p.id}" class="sv svt">${fmt(p.benchStint)}</span><span class="sk">This stint</span></div>
+  </div>`;
 }
 
 function playerCardHTML(p, role, isHigh, isSel, {targetTime,remPP}, planHighlights){
@@ -2711,23 +2763,10 @@ function playerCardHTML(p, role, isHigh, isSel, {targetTime,remPP}, planHighligh
   else if(isHigh&&role==='court') badge=`<span class="cbadge bo">OUT</span>`;
   else if(isHigh&&role==='bench') badge=`<span class="cbadge bi">IN</span>`;
 
-  const fc=p.fouls<5?p.playTime+remPP:null;
-  const fcHTML=fc!==null
-    ?`<div class="stat"><span id="fc-${p.id}" class="sv" style="color:${fcColor(fc,targetTime)}">${fmt(fc)}</span><span class="sk">Forecast</span></div>`
-    :'';
-
-  const benchHTML=role==='bench'
-    ?`<div class="stat"><span id="bt-${p.id}" class="sv svb">${fmt(p.benchTime)}</span><span class="sk">Total bench</span></div>
-      <div class="stat"><span id="bs-${p.id}" class="sv svt">${fmt(p.benchStint)}</span><span class="sk">This stint</span></div>`
-    :`<div class="stat"><span id="bt-${p.id}" class="sv svb">${fmt(p.benchTime)}</span><span class="sk">Bench</span></div>`;
-
   return `
 <div class="pc ${sk}${selClass}${foClass}${selectable}${role==='court'?' court-card':''}" ${click}>
   <div class="ctop"><div class="cname court-name-row">${nameHTML}${posDisplay}</div>${badge}</div>
-  <div class="cstats">
-    <div class="stat"><span id="pt-${p.id}" class="sv svg">${fmt(p.playTime)}</span><span class="sk">Played</span></div>
-    ${fcHTML}${benchHTML}
-  </div>
+  ${playerStatsHTML(p,role,{targetTime,remPP})}
   ${foulDotsHTML(p.id, p.fouls)}
 </div>`;
 }
@@ -3593,7 +3632,7 @@ function timeoutReportText(stats){
   }).join('\n');
 }
 function timeoutSummaryHTML(stats){
-  return '<div class="timeout-summary">'+escapeHTML(timeoutReportText(stats)).replace(/\n/g,'<br>')+'</div>';
+  return '<div class="timeout-summary">'+timeoutReportText(stats).split('\n').map(line=>'<span>'+escapeHTML(line)+'</span>').join('<br>')+'</div>';
 }
 function timingReportText(data,isQ){
   const timing=reportTiming(data,isQ);
@@ -4558,25 +4597,29 @@ function renderLineup(){
   const planned=timeout?getPlanHighlights():null;
   const suggestedOff=timeout&&!planned?highlightCourt():null;
   const suggestedOn=timeout&&!planned?highlightBench():null;
+  const forecast=calcForecast();
   const card=(p,onCourt)=>{
     const pos=getGamePos(p.id);
     const canMove=p.fouls<5&&(onCourt||selected.size<limit);
     const hint=p.fouls>=5?'FOULED OUT':p.onCourt
       ?planned?.off.has(p.id)?'PLANNED OFF':suggestedOff?.has(p.id)?'SUGGESTED OFF':''
       :planned?.on.has(p.id)?'PLANNED ON':suggestedOn?.has(p.id)?'SUGGESTED ON':'';
-    return `<div class="ht-card ${onCourt?'court':'bench'}">
+    return `<div class="ht-card pc ${onCourt?'court court-card cn':'bench bench-card bn'}${p.fouls>=5?' fo':''}" onclick="toggleLineupPlayer(${p.id})">
+      <div class="ctop"><div class="cname court-name-row">
       <button type="button" class="lineup-player" id="lineup-player-${p.id}"
         aria-label="${escapeHTML(p.name)}: move to ${onCourt?'bench':'court'}"
-        onclick="toggleLineupPlayer(${p.id})" ${canMove?'':'disabled'}>
-        <span class="ht-name">${escapeHTML(p.name)}</span>
-        ${first?'':`<span class="ht-stat">Played <span>${fmt(p.playTime)}</span> · ${p.fouls} fouls</span>`}
-        ${hint?`<span class="lineup-hint">${hint}</span>`:''}
+        onclick="event.stopPropagation();toggleLineupPlayer(${p.id})" ${canMove?'':'disabled'}>
+        <span class="player-label">${playerLabelHTML(p.name)}</span>
       </button>
-      ${pos?`<button type="button" class="pos-badge ${POS_COLOURS[+pos]||''}" aria-label="Position for ${escapeHTML(p.name)}" onclick="openPosPicker(${p.id},'${onCourt?'court':'bench'}')">${pos}</button>`:''}
+      ${pos?`<button type="button" class="pos-badge ${POS_COLOURS[+pos]||''}" aria-label="Position for ${escapeHTML(p.name)}" onclick="event.stopPropagation();openPosPicker(${p.id},'${onCourt?'court':'bench'}')">${pos}</button>`:''}
+      </div></div>
+      ${playerStatsHTML(p,onCourt?'court':'bench',forecast)}
+      ${foulDotsHTML(p.id,p.fouls)}
+      <span class="lineup-hint" ${hint?'':'aria-hidden="true"'}>${hint||'&nbsp;'}</span>
     </div>`;
   };
-  const court=S.players.filter(p=>selected.has(p.id));
-  const bench=S.players.filter(p=>!selected.has(p.id));
+  const court=S.players.filter(p=>selected.has(p.id)).sort(byPlayedDesc);
+  const bench=S.players.filter(p=>!selected.has(p.id)).sort(byPlayedDesc);
   $('app').innerHTML=`
     <div class="ht lineup viewport-frame">
       <header class="ht-hdr">
@@ -4602,6 +4645,7 @@ function renderLineup(){
         <button type="button" class="ht-start" onclick="finishLineup()" ${ready?'':'disabled'}>▶ ${action}${shortStart?' WITH '+selected.size:''}</button>
       </footer>
     </div>`;
+  requestAnimationFrame(syncCardHeights);
 }
 
 function lineupTimesHTML(){
@@ -4615,7 +4659,7 @@ function lineupTimesHTML(){
 
 // Refit single-line names after layout changes, and align the portrait bench cards.
 function syncCardHeights(){
-  document.querySelectorAll('.game .player-label').forEach(label=>{
+  document.querySelectorAll('.game .player-label,.lineup .player-label').forEach(label=>{
     const name=label.querySelector('.player-name-text');
     label.style.fontSize='';
     const base=parseFloat(getComputedStyle(label).fontSize);
@@ -4623,8 +4667,31 @@ function syncCardHeights(){
       label.style.fontSize=Math.max(11,size-1)+'px';
     }
   });
-  if(document.documentElement.dataset.layout==='landscape') return;
-  const courtCards = document.querySelectorAll('.pc.court-card');
+  if(document.documentElement.dataset.layout==='landscape'){
+    const container=document.querySelector('.game .cols,.lineup .ht-cols');
+    if(!container) return;
+    const groups=[...container.children];
+    const columns=window.matchMedia('(min-width:768px)').matches?5:2;
+    const style=getComputedStyle(container);
+    const metrics=groups.map(group=>{
+      const rows=Math.max(1,Math.ceil(group.querySelectorAll('.pc').length/columns));
+      group.style.setProperty('--group-rows',rows);
+      const groupStyle=getComputedStyle(group);
+      return {rows,header:group.querySelector('.chdr,.ht-chdr').getBoundingClientRect().height,
+        gap:parseFloat(groupStyle.rowGap)||0,padding:(parseFloat(groupStyle.paddingTop)||0)+(parseFloat(groupStyle.paddingBottom)||0)};
+    });
+    const available=container.clientHeight-(parseFloat(style.paddingTop)||0)-(parseFloat(style.paddingBottom)||0)-(parseFloat(style.rowGap)||0);
+    const overhead=metrics.reduce((sum,m)=>sum+m.header+m.gap*m.rows+m.padding,0);
+    const height=Math.max(0,(available-overhead)/metrics.reduce((sum,m)=>sum+m.rows,0));
+    metrics.forEach((m,i)=>container.style.setProperty(i?'--bench-size':'--court-size',(m.header+m.gap*m.rows+m.padding+height*m.rows)+'px'));
+    const compact=height<180;
+    container.dataset.cardDensity=compact?'compact':'comfortable';
+    container.style.setProperty('--card-min',compact?'148px':'176px');
+    container.style.setProperty('--played-size',Math.min(44,Math.max(26,height*(compact ? .18 : .21)))+'px');
+    container.style.setProperty('--timer-size',Math.min(32,Math.max(20,height*(compact ? .13 : .15)))+'px');
+    return;
+  }
+  const courtCards = document.querySelectorAll('.game .pc.court-card');
   if(!courtCards.length) return;
   // All court cards are same height (flex:1 divides evenly) — measure the first
   const h = courtCards[0].getBoundingClientRect().height;
