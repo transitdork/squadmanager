@@ -497,6 +497,13 @@ html:has(#saved-report-modal),html:has(#pdf-preview-modal){zoom:1!important;}
 /* ── PLAN BUILDER ── */
 .plan-slot{background:#1a1e2a;border:1.5px solid #2e3350;border-radius:10px;padding:8px 10px;margin-bottom:7px;}
 .plan-slot-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+.plan-period{padding:12px 0;border-top:1px solid var(--border);}
+.plan-period h3{font-size:18px;margin:0 0 10px;}
+.plan-time-label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;}
+.plan-time-input{width:76px;min-height:36px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);font:inherit;text-align:center;}
+.plan-remove,.plan-add{min-height:36px;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;}
+.plan-remove{font-size:20px;}
+.plan-error{color:var(--warn);font-size:11px;margin:6px 0;}
 .plan-slot-title{font-family:Impact,sans-serif;font-size:12px;letter-spacing:1.5px;color:#f08c00;}
 .plan-slot.done{border-color:rgba(62,207,110,.35);}
 .plan-row-lbl{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#7a80a0;margin-bottom:4px;}
@@ -767,7 +774,7 @@ html[data-layout="landscape"] [data-card-density="compact"] .fd{width:18px;heigh
 // ═══════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════
-const APP_VERSION = '2026.12.03.1';
+const APP_VERSION = '2026.12.04.1';
 const COURT_SIZE = 5;
 const PLAYER_STATS = [
   ['miss','Missed Shot','Miss'],
@@ -833,7 +840,8 @@ function saveCurrentPlan(name){
     subPlan:{
       h1:(S.subPlan.h1||[]).map(s=>s?{off:new Set(s.off),on:new Set(s.on),atTime:s.atTime||null}:null),
       h2:(S.subPlan.h2||[]).map(s=>s?{off:new Set(s.off),on:new Set(s.on),atTime:s.atTime||null}:null),
-    }
+    },
+    quarterPlans:snapshotQuarterPlans()
   };
   P.plans.unshift(plan); // newest first
   savePlans();
@@ -850,7 +858,10 @@ function loadPlan(id){
   S.h1Dur=plan.h1Dur; S.h2Dur=plan.h2Dur;
   S.h1Int=plan.h1Int; S.h2Int=plan.h2Int;
   S.h1Sps=plan.h1Sps; S.h2Sps=plan.h2Sps;
+  S.quarterPlans=copyQuarterPlans(plan.quarterPlans);
+  if(plan.players?.length>=COURT_SIZE) S.names=[...plan.players];
   S.useSubPlan=true;
+  saveState();
   renderSetup(true);
   // Show brief confirmation
   showToast(`Plan "${plan.name}" loaded`);
@@ -1055,6 +1066,7 @@ const S = {
   finalPresetIds: new Set(),  // player IDs to have on court at end of game
   useSubPlan: false,
   subPlan: { h1: [], h2: [] },
+  quarterPlans: {},
   planSubIdx: 0,
   showRecommended: true,   // toggle auto highlights in game
   showPlanned: true,       // toggle plan highlights in game
@@ -1301,7 +1313,8 @@ function doTick(){
   if(S.isClockRunning){
     S.gameTime+=delta;
     S.halfTime+=delta;
-    S.subCountdown-=delta;
+    const planned=plannedSubCountdown();
+    S.subCountdown=planned===null?S.subCountdown-delta:Math.max(0,planned);
   }
 
   // Player timers only tick if isRunning (player clocks stop on EDJBL timeout)
@@ -1319,7 +1332,7 @@ function doTick(){
   // Sub countdown (only when clock is running)
   if(!S.isClockRunning) { updateTimerDOM(); return; }
   if(S.subCountdown<=0){
-    S.subCountdown=getSubInt();
+    if(plannedSubCountdown()===null) S.subCountdown=getSubInt();
     if(S.alertState!=='halfend') setAlert('sub-now');
     else updateAlertBar();
   } else if(S.subCountdown<=30){
@@ -1519,7 +1532,120 @@ function getCourtAtPlanPoint(halfKey, subIdx){
   return courtIds;
 }
 
+function copyQuarterPlans(plans){
+  const out={};
+  const ids=value=>Array.isArray(value)?[...new Set(value.filter(id=>Number.isInteger(id)&&id>=0&&id<50))]:[];
+  for(const key of ['q1','q2','q3','q4']){
+    const p=plans?.[key];if(!p)continue;
+    out[key]={starters:Array.isArray(p.starters)?ids(p.starters):null,subs:(p.subs||[]).slice(0,30).map(s=>({
+      remaining:Number.isInteger(s.remaining)&&s.remaining>=0&&s.remaining<600?s.remaining:420,
+      off:ids(s.off),on:ids(s.on)
+    })).sort((a,b)=>b.remaining-a.remaining)};
+  }
+  return out;
+}
+function usesQuarterPlans(){return S.useSubPlan&&usesQuarters()&&Object.keys(S.quarterPlans).length>0;}
+function snapshotQuarterPlans(){
+  const plans=copyQuarterPlans(S.quarterPlans);
+  for(const key of Object.keys(plans))if(plans[key].starters===null)plans[key].starters=[...quarterStartingIds(key)];
+  return plans;
+}
+function quarterStartingIds(key){
+  const explicit=S.quarterPlans[key]?.starters;
+  if(Array.isArray(explicit))return explicit;
+  if(key==='q1')return plannedStartingIds('h1');
+  if(key==='q3'&&S.useH2Preset&&S.h2PresetIds.size===COURT_SIZE)return [...S.h2PresetIds];
+  return [...quarterCourtAt('q'+(Number(key.slice(1))-1),Infinity)];
+}
+function quarterCourtAt(key,index){
+  const court=new Set(quarterStartingIds(key));
+  (S.quarterPlans[key]?.subs||[]).slice(0,index).forEach(sub=>{
+    if(sub.off.length&&sub.off.length===sub.on.length&&sub.off.every(id=>court.has(id))&&sub.on.every(id=>!court.has(id))){
+      sub.off.forEach(id=>court.delete(id));sub.on.forEach(id=>court.add(id));
+    }
+  });
+  return court;
+}
+function initialiseQuarterPlans(){
+  if(Object.keys(S.quarterPlans).length)return;
+  const legacy=['h1','h2'].some(key=>(S.subPlan[key]||[]).some(s=>s&&(s.off.size||s.on.size)));
+  for(let q=1;q<=4;q++){
+    const key='q'+q,half=q<=2?'h1':'h2',intv=q<=2?S.h1Int:S.h2Int;
+    const subs=Array.from({length:Math.max(0,Math.ceil(600/intv)-1)},(_,i)=>({remaining:600-(i+1)*intv,off:[],on:[]}));
+    S.quarterPlans[key]={starters:null,subs};
+    if(legacy){
+      const start=q%2===1?0:600;
+      const court=new Set(plannedStartingIds(half)),steps=[];
+      (S.subPlan[half]||[]).forEach((sub,i)=>{
+        if(!sub)return;
+        const t=planTimeSeconds(sub.atTime)??(i+1)*intv;
+        if(t<=start){sub.off.forEach(id=>court.delete(id));sub.on.forEach(id=>court.add(id));}
+        else if(t<start+600)steps.push({remaining:start+600-t,off:[...sub.off],on:[...sub.on]});
+      });
+      S.quarterPlans[key]={starters:[...court],subs:steps};
+    }
+  }
+}
+function planTimeSeconds(value){
+  const match=String(value||'').trim().match(/^(\d+):([0-5]\d)$/);
+  return match?Number(match[1])*60+Number(match[2]):null;
+}
+function toggleQuarterStarter(key,id){
+  const selected=[...quarterStartingIds(key)];
+  const i=selected.indexOf(id);
+  if(i>=0)selected.splice(i,1);else if(selected.length<COURT_SIZE)selected.push(id);
+  S.quarterPlans[key].starters=selected;saveState();renderSetup(true);
+}
+function toggleQuarterSub(key,index,id,role){
+  const sub=S.quarterPlans[key].subs[index],ids=sub[role==='court'?'off':'on'];
+  const at=ids.indexOf(id);if(at>=0)ids.splice(at,1);else ids.push(id);
+  saveState();renderSetup(true);
+}
+function setQuarterSubTime(key,index,value,input){
+  const seconds=planTimeSeconds(value),plan=S.quarterPlans[key];
+  const error=seconds===null||seconds>=600?'Enter a time remaining from 0:00 to 9:59.':
+    plan.subs.some((s,i)=>i!==index&&s.remaining===seconds)?'Another sub is already planned at this time.':'';
+  if(error){if(input){input.setCustomValidity(error);input.reportValidity();}else showToast(error);return false;}
+  input?.setCustomValidity('');plan.subs[index].remaining=seconds;
+  plan.subs.sort((a,b)=>b.remaining-a.remaining);saveState();renderSetup(true);return true;
+}
+function addQuarterSub(key){
+  const subs=S.quarterPlans[key].subs;if(subs.length>=30)return;
+  let time=subs.length?Math.max(0,subs.at(-1).remaining-60):420;
+  while(time<600&&subs.some(s=>s.remaining===time))time++;
+  if(time>=600)return;
+  subs.push({remaining:time,off:[],on:[]});subs.sort((a,b)=>b.remaining-a.remaining);
+  saveState();renderSetup(true);
+}
+function removeQuarterSub(key,index){S.quarterPlans[key].subs.splice(index,1);saveState();renderSetup(true);}
+function currentQuarterStep(){return S.quarterPlans[getCurrentQuarter().toLowerCase()]?.subs[S.planSubIdx];}
+function plannedSubCountdown(){
+  if(!S.useSubPlan)return null;
+  if(usesQuarterPlans()){
+    const sub=currentQuarterStep();
+    return sub?.off.length&&sub.off.length===sub.on.length?getPeriodRemaining()-sub.remaining:null;
+  }
+  const sub=S.subPlan[S.phase==='h2'?'h2':'h1']?.[S.planSubIdx];
+  const at=planTimeSeconds(sub?.atTime);
+  return at===null?null:at-S.halfTime;
+}
+function resetPlannedSubClock(resetIndex=false){
+  if(resetIndex)S.planSubIdx=0;
+  if(usesQuarterPlans()){
+    const subs=S.quarterPlans[getCurrentQuarter().toLowerCase()]?.subs||[];
+    while(S.planSubIdx<subs.length&&(!subs[S.planSubIdx].off.length||subs[S.planSubIdx].off.length!==subs[S.planSubIdx].on.length))S.planSubIdx++;
+  }
+  S.subCountdown=Math.max(0,plannedSubCountdown()??getSubInt());
+}
+
 function getPlanHighlights(){
+  if(usesQuarterPlans()){
+    if(!S.showPlanned)return null;
+    const sub=currentQuarterStep(),court=currentCourtIds();
+    if(!sub?.off.length||sub.off.length!==sub.on.length||sub.off.some(id=>!court.has(id))||
+      sub.on.some(id=>!S.players.some(p=>p.id===id&&!p.onCourt&&p.fouls<5)))return null;
+    return {off:new Set(sub.off),on:new Set(sub.on),isFinal:false};
+  }
   // Final-5 always shows regardless of showPlanned toggle
   if(S.useFinalPreset && S.finalPresetIds.size===COURT_SIZE && S.phase==='h2'){
     const halfSecs=getHalfDur();
@@ -1549,13 +1675,21 @@ function planToggle(halfKey, subIdx, pid, role){
   const sub=S.subPlan[halfKey][subIdx];
   if(role==='court'){ sub.off.has(pid)?sub.off.delete(pid):sub.off.add(pid); }
   else              { sub.on.has(pid) ?sub.on.delete(pid) :sub.on.add(pid);  }
-  renderSetup(true);
+  saveState();renderSetup(true);
 }
 
 function planClear(halfKey, subIdx){
   if(S.subPlan[halfKey]&&S.subPlan[halfKey][subIdx])
-    S.subPlan[halfKey][subIdx]={off:new Set(),on:new Set()};
-  renderSetup(true);
+    S.subPlan[halfKey][subIdx]={off:new Set(),on:new Set(),atTime:S.subPlan[halfKey][subIdx].atTime||null};
+  saveState();renderSetup(true);
+}
+
+function setHalfSubTime(key,index,value,input){
+  const time=planTimeSeconds(value),duration=configuredHalfMinutes(key)*60;
+  if(time===null||time<=0||time>=duration){input?.setCustomValidity('Enter an elapsed time within this half.');input?.reportValidity();return false;}
+  input?.setCustomValidity('');
+  S.subPlan[key][index]??={off:new Set(),on:new Set()};
+  S.subPlan[key][index].atTime=fmt(time);saveState();renderSetup(true);return true;
 }
 
 function calcPlanPlayTimes(){
@@ -1564,6 +1698,20 @@ function calcPlanPlayTimes(){
   if(filtered.length<COURT_SIZE) return [];
 
   const playSecs=filtered.map(()=>0);
+  if(usesQuarterPlans()){
+    for(const key of ['q1','q2','q3','q4']){
+      let previous=0,court=new Set(quarterStartingIds(key));
+      for(const sub of S.quarterPlans[key]?.subs||[]){
+        const time=600-sub.remaining;
+        court.forEach(id=>{if(id<playSecs.length)playSecs[id]+=time-previous});previous=time;
+        if(sub.off.length&&sub.off.length===sub.on.length&&sub.off.every(id=>court.has(id))&&sub.on.every(id=>!court.has(id))){
+          sub.off.forEach(id=>court.delete(id));sub.on.forEach(id=>court.add(id));
+        }
+      }
+      court.forEach(id=>{if(id<playSecs.length)playSecs[id]+=600-previous});
+    }
+    return filtered.map((name,i)=>({name,secs:playSecs[i]}));
+  }
 
   const simHalf=(halfKey,dur,intv)=>{
     const courtIds=new Set(plannedStartingIds(halfKey));
@@ -1869,6 +2017,7 @@ function getNextPosForPlayer(pid){
   const filtered = S.names.filter(n=>n.trim());
   const name = filtered[pid];
   if(!name) return null;
+  if(usesQuarterPlans())return currentQuarterStep()?.on.includes(pid)?posLabelForName(name):null;
   const halfKey = S.phase==='h2'?'h2':'h1';
   const subIdx = S.planSubIdx; // upcoming sub index
 
@@ -2156,11 +2305,41 @@ function lineupCardHTML(names, bgColor, borderColor, labelColor, label, presetKe
   </div>`;
 }
 
+function buildQuarterPlansHTML(){
+  const names=S.names.filter(n=>n.trim());
+  return ['q1','q2','q3','q4'].map(key=>{
+    const plan=S.quarterPlans[key],start=new Set(quarterStartingIds(key));
+    const chips=(ids,selected,callback)=>ids.map(id=>`<button type="button" class="plan-chip ${selected.has(id)?'on':'bench-idle'}"
+      aria-pressed="${selected.has(id)}" onclick="${callback(id)}">${escapeHTML(names[id])}</button>`).join('');
+    const ids=names.map((_,id)=>id);
+    return `<section class="plan-period" aria-label="${key.toUpperCase()} substitution plan">
+      <h3>${key.toUpperCase()}</h3><div class="s-lbl">Starting lineup · 10:00 · ${start.size}/5</div>
+      <div class="plan-chips">${chips(ids,start,id=>`toggleQuarterStarter('${key}',${id})`)}</div>
+      ${start.size!==COURT_SIZE?'<div class="plan-error">Choose five starters</div>':''}
+      ${plan.subs.map((sub,index)=>{
+        const court=quarterCourtAt(key,index),bench=ids.filter(id=>!court.has(id));
+        const valid=sub.off.length&&sub.off.length===sub.on.length&&sub.off.every(id=>court.has(id))&&sub.on.every(id=>!court.has(id));
+        return `<div class="plan-slot${valid?' done':''}">
+          <div class="plan-slot-hdr"><label class="plan-time-label">Sub ${index+1} · Time remaining
+            <input class="plan-time-input" inputmode="numeric" aria-label="${key.toUpperCase()} sub ${index+1} time remaining" value="${fmt(sub.remaining)}"
+              onchange="setQuarterSubTime('${key}',${index},this.value,this)"></label>
+            <button type="button" class="plan-remove" aria-label="Remove ${key.toUpperCase()} sub ${index+1}" onclick="removeQuarterSub('${key}',${index})">×</button></div>
+          <div class="plan-row-lbl">Off</div><div class="plan-chips">${chips([...court],new Set(sub.off),id=>`toggleQuarterSub('${key}',${index},${id},'court')`)}</div>
+          <div class="plan-row-lbl">On</div><div class="plan-chips">${chips(bench,new Set(sub.on),id=>`toggleQuarterSub('${key}',${index},${id},'bench')`)}</div>
+          ${(sub.off.length||sub.on.length)&&!valid?'<div class="plan-error">Choose matching on/off players from the current lineup</div>':''}
+        </div>`;
+      }).join('')}
+      <button type="button" class="plan-add" onclick="addQuarterSub('${key}')">+ Add sub</button>
+    </section>`;
+  }).join('');
+}
+
 function buildSubPlanHTML(){
   if(!S.useSubPlan) return '';
   const filtered=S.names.filter(n=>n.trim());
   if(filtered.length<COURT_SIZE)
     return '<div style="color:var(--dim);font-size:11px;padding:4px">Add at least 5 players to build a plan</div>';
+  if(usesQuarters())initialiseQuarterPlans();
 
   // Playing time summary
   const planTimes=calcPlanPlayTimes();
@@ -2179,6 +2358,7 @@ function buildSubPlanHTML(){
       </div>
     </div>`:'';
 
+  if(usesQuarters())return summaryHTML+buildQuarterPlansHTML();
   const renderHalf=(halfKey,dur,intv,label)=>{
     const halfSecs=dur*60;
     const numSubs=Math.max(0, Math.ceil(halfSecs/intv)-1);
@@ -2260,7 +2440,9 @@ function buildSubPlanHTML(){
 
       h+=`<div class="plan-slot${isValid?' done':''}">
         <div class="plan-slot-hdr">
-          <span class="plan-slot-title">SUB ${i+1} @ ${sub.atTime||fmt(atTime)}</span>
+          <label class="plan-time-label">Sub ${i+1} · Elapsed time
+            <input class="plan-time-input" inputmode="numeric" aria-label="${label} sub ${i+1} elapsed time" value="${sub.atTime||fmt(atTime)}"
+              onchange="setHalfSubTime('${halfKey}',${i},this.value,this)"></label>
           <div style="display:flex;align-items:center;gap:8px">
             ${statusHTML}
             ${hasAny?`<button style="background:none;border:none;color:var(--dim);font-size:10px;cursor:pointer" onclick="planClear('${halfKey}',${i})">✕ clear</button>`:''}
@@ -2325,7 +2507,7 @@ function startGame(){
   S.selCourt=new Set(); S.selBench=new Set();
   S.phase='h1';
   S.lineupMode='start';
-  const preset=startingPresetIds();
+  const preset=usesQuarterPlans()?quarterStartingIds('q1'):startingPresetIds();
   S.lineupDraft=new Set(preset.length===COURT_SIZE?preset:[]);
   clearCrashSnapshot();
   saveState();
@@ -2461,10 +2643,11 @@ function commitSub(){
   S.selCourt=new Set(); S.selBench=new Set();
   S.subCountdown=getSubInt(); S.alertState=null; prevAlert=null;
   S.planSubIdx++;
+  if(usesQuarterPlans()||plannedSubCountdown()!==null)resetPlannedSubClock();
   writeCrashSnapshot();
 
   // ── Auto-rebalance: if sub plan exists, patch next 2 subs based on actual court ──
-  if(S.useSubPlan){
+  if(S.useSubPlan&&!usesQuarterPlans()){
     const halfKey=S.phase==='h2'?'h2':'h1';
     const dur=S.phase==='h2'?S.h2Dur:S.h1Dur;
     const halfSecs=dur*60;
@@ -2597,6 +2780,10 @@ function endHalf(){
   } else {
     S.phase='halftime';
   }
+  if(usesQuarterPlans()){
+    const key=S.phase==='q1break'?'q2':S.phase==='q3break'?'q4':'q3';
+    S.lineupDraft=new Set(quarterStartingIds(key));
+  }
   saveState();
   writeCrashSnapshot();
   render();
@@ -2643,6 +2830,8 @@ function finishLineup(){
   recomputeCourtPositions();
   if(firstStart||halftime) applyPresetPositions(firstStart?'h1start':'h2start',S.players.filter(p=>p.onCourt).map(p=>p.name));
   S.lineupMode=null; S.lineupDraft=null;
+  if(usesQuarterPlans())resetPlannedSubClock(firstStart||isBreak);
+  else if(plannedSubCountdown()!==null)resetPlannedSubClock();
   S.selCourt.clear(); S.selBench.clear();
   S.alertState=null; prevAlert=null;
   S.isRunning=true; S.isClockRunning=true;
@@ -6696,8 +6885,9 @@ function toggleFinalPreset(i){
 
 function toggleSubPlan(){
   S.useSubPlan=!S.useSubPlan;
-  if(!S.useSubPlan) S.subPlan={h1:[],h2:[]};
-  renderSetup(true);
+  if(!S.useSubPlan){S.subPlan={h1:[],h2:[]};S.quarterPlans={};}
+  if(S.useSubPlan&&usesQuarters())initialiseQuarterPlans();
+  saveState();renderSetup(true);
 }
 
 function toggleH2Preset(i){
@@ -6709,7 +6899,7 @@ function toggleH2Preset(i){
 }
 
 function exportSubPlan(){
-  if(!S.useSubPlan||(S.subPlan.h1.length===0&&S.subPlan.h2.length===0)){
+  if(!S.useSubPlan||(S.subPlan.h1.length===0&&S.subPlan.h2.length===0&&!Object.keys(S.quarterPlans).length)){
     alert('No pre-planned subs to export. Build a sub plan first.');
     return;
   }
@@ -6718,12 +6908,13 @@ function exportSubPlan(){
     off:[...sub.off], on:[...sub.on], atTime:sub.atTime||null
   }:null);
   const data = {
-    version:1,
+    version:2,
     exported: new Date().toISOString(),
     names: S.names.filter(n=>n.trim()),
     h1Dur:S.h1Dur, h2Dur:S.h2Dur, h1Int:S.h1Int, h2Int:S.h2Int,
     h1Sps:S.h1Sps, h2Sps:S.h2Sps,
     h1:toArr(S.subPlan.h1), h2:toArr(S.subPlan.h2),
+    quarterPlans:snapshotQuarterPlans(),
     h2PresetIds: S.useH2Preset ? [...S.h2PresetIds] : null,
     finalPresetIds: S.useFinalPreset ? [...S.finalPresetIds] : null,
     priorityPlayerIds: [...S.priorityPlayerIds]
@@ -6757,6 +6948,8 @@ function importSubPlan(){
           off:new Set(sub.off||[]), on:new Set(sub.on||[]), atTime:sub.atTime||null
         }:null);
         S.subPlan = { h1:fromArr(data.h1), h2:fromArr(data.h2) };
+        S.quarterPlans=copyQuarterPlans(data.quarterPlans);
+        if(Array.isArray(data.names)&&data.names.length>=COURT_SIZE&&data.names.every(n=>typeof n==='string'))S.names=[...data.names];
         S.useSubPlan = true;
         if(data.h1Int) S.h1Int=data.h1Int;
         if(data.h2Int) S.h2Int=data.h2Int;
@@ -6785,6 +6978,7 @@ function resetAll(){
     h1Dur:20, h2Dur:20, h1Int:180, h2Int:180, h1Sps:2, h2Sps:2,
     isRunning:false, gameTime:0, halfTime:0, players:[],
     subPlan:{h1:[],h2:[]}, useSubPlan:false,
+    quarterPlans:{},
     useH2Preset:false, h2PresetIds:new Set(),
     useFinalPreset:false, finalPresetIds:new Set(),
     subLog:[], scoreLog:[], statLog:[], periodEnds:{}, periodStartTime:0, reportId:null, alertState:null, savedGame:null,
@@ -6826,6 +7020,7 @@ function stateToJSON(){
     useFinalPreset: S.useFinalPreset,
     finalPresetIds: [...S.finalPresetIds],
     useSubPlan: S.useSubPlan,
+    quarterPlans:copyQuarterPlans(S.quarterPlans),
     showRecommended: S.showRecommended,
     showPlanned: S.showPlanned,
     priorityPlayerIds: [...S.priorityPlayerIds],
@@ -6897,6 +7092,7 @@ function loadStateFromData(d, offerContinue=true){
     S.useFinalPreset=d.useFinalPreset||false;
     S.finalPresetIds=new Set(d.finalPresetIds||[]);
     S.useSubPlan=d.useSubPlan||false;
+    S.quarterPlans=copyQuarterPlans(d.quarterPlans);
     S.showRecommended=d.showRecommended!==false;
     S.showPlanned=d.showPlanned!==false;
     S.priorityPlayerIds=new Set(d.priorityPlayerIds||[]);
