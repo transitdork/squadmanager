@@ -751,6 +751,25 @@ html[data-layout="landscape"] [data-card-density="compact"] .cname{font-size:17p
 html[data-layout="landscape"] [data-card-density="compact"] .cstats{gap:4px 8px;}
 html[data-layout="landscape"] [data-card-density="compact"] .sk{font-size:8px;line-height:1.1;}
 html[data-layout="landscape"] [data-card-density="compact"] .fd{width:18px;height:18px;}
+.sara-setting{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px;font-size:18px;min-height:44px;cursor:pointer;}
+.sara-setting input{width:24px;height:24px;accent-color:var(--green);}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc{container-type:inline-size;min-height:190px;gap:5px;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .cname{font-size:36px;font-size:clamp(24px,18cqw,42px);letter-spacing:0;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .ctop{margin:0;min-height:0;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .cstats{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;overflow:visible;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc :is(.stat-forecast,.stat-stint){display:none;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .stat-played{min-width:0;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .stat-played .sv{font-size:88px;font-size:clamp(48px,44cqw,112px);line-height:.95;letter-spacing:0;white-space:nowrap;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .stat-bench{flex-direction:column;align-items:flex-end;justify-content:flex-end;gap:3px;text-align:right;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .stat-bench .sv{font-size:22px;line-height:1;letter-spacing:0;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .sk{font-size:10px;letter-spacing:0;}
+html[data-sara-mode="true"][data-layout="landscape"] :is(.cols .col,.lineup .ht-col){grid-template-rows:auto repeat(var(--group-rows,1),minmax(190px,1fr));}
+html[data-sara-mode="true"][data-layout="portrait"] :is(.game,.lineup) .pc{flex:none;height:auto;min-height:250px;justify-content:space-between;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc>:is(.ctop,.cstats,.fr){flex-shrink:0;}
+.sara-card-footer{display:grid;grid-template-columns:minmax(0,1fr) 48px;align-items:end;gap:6px;flex-shrink:0;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .sara-card-footer .fr{min-width:0;gap:3px;flex-wrap:nowrap;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .sara-card-footer .fd{width:18px;height:18px;}
+html[data-sara-mode="true"] :is(.game,.lineup) .pc .sara-card-footer .fl{font-size:8px;margin-right:0;}
 </style>
 </head>
 <body>
@@ -774,7 +793,7 @@ html[data-layout="landscape"] [data-card-density="compact"] .fd{width:18px;heigh
 // ═══════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════
-const APP_VERSION = '2026.12.04.1';
+const APP_VERSION = '2026.12.11.1';
 const COURT_SIZE = 5;
 const PLAYER_STATS = [
   ['miss','Missed Shot','Miss'],
@@ -926,7 +945,7 @@ const DEFAULTS = {
   },
   layout: 'auto',
 };
-const CFG = {theme:DEFAULTS.theme, colors:{...DEFAULTS.colors}, layout:DEFAULTS.layout, uiScale:1};
+const CFG = {theme:DEFAULTS.theme, colors:{...DEFAULTS.colors}, layout:DEFAULTS.layout, uiScale:1, saraMode:false};
 
 function saveSettings(){
   try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(CFG)); }catch(_){}
@@ -940,6 +959,7 @@ function loadSettings(){
       CFG.colors={...DEFAULTS.colors,...(d.colors||{})};
       CFG.layout=['portrait','landscape'].includes(d.layout)?d.layout:'auto';
       CFG.uiScale=d.uiScale||1;
+      CFG.saraMode=d.saraMode===true;
       if('apiKey' in d || 'geminiKey' in d) saveSettings();
     }
   }catch(_){}
@@ -949,6 +969,7 @@ function loadSettings(){
 const wideLayout = window.matchMedia('(min-width: 768px) and (orientation: landscape)');
 function applyLayout(){
   document.documentElement.dataset.layout=CFG.layout==='auto'?(wideLayout.matches?'landscape':'portrait'):CFG.layout;
+  document.documentElement.dataset.saraMode=String(CFG.saraMode);
   requestAnimationFrame(syncCardHeights);
 }
 wideLayout.addEventListener('change',applyLayout);
@@ -1481,6 +1502,7 @@ function updateTimerDOM(){
       fcEl.style.color=fcColor(fc,targetTime);
     }
   });
+  fitSaraPlayedTimes();
 }
 
 function updateAlertBar(){
@@ -2913,9 +2935,17 @@ function playerStatsHTML(p,role,{targetTime,remPP}){
   return `<div class="cstats">
     <div class="stat stat-played"><span id="pt-${p.id}" class="sv svg">${fmt(p.playTime)}</span><span class="sk">Played</span></div>
     <div class="stat stat-forecast"><span id="fc-${p.id}" class="sv" style="color:${fc===null?'var(--dim)':fcColor(fc,targetTime)}">${fc===null?'--:--':fmt(fc)}</span><span class="sk">Forecast</span></div>
-    <div class="stat stat-bench"><span id="bt-${p.id}" class="sv svb">${fmt(p.benchTime)}</span><span class="sk">${role==='bench'?'Total bench':'Bench'}</span></div>
+    ${CFG.saraMode?'':playerBenchHTML(p,role)}
     <div class="stat stat-stint"><span id="bs-${p.id}" class="sv svt">${fmt(p.benchStint)}</span><span class="sk">This stint</span></div>
   </div>`;
+}
+
+function playerBenchHTML(p,role){
+  return `<div class="stat stat-bench"><span id="bt-${p.id}" class="sv svb">${fmt(p.benchTime)}</span><span class="sk">${CFG.saraMode?'Bench':role==='bench'?'Total bench':'Bench'}</span></div>`;
+}
+function playerFooterHTML(p,role){
+  const fouls=foulDotsHTML(p.id,p.fouls);
+  return CFG.saraMode?`<div class="sara-card-footer">${fouls}${playerBenchHTML(p,role)}</div>`:fouls;
 }
 
 function playerCardHTML(p, role, isHigh, isSel, {targetTime,remPP}, planHighlights){
@@ -2956,7 +2986,7 @@ function playerCardHTML(p, role, isHigh, isSel, {targetTime,remPP}, planHighligh
 <div class="pc ${sk}${selClass}${foClass}${selectable}${role==='court'?' court-card':''}" ${click}>
   <div class="ctop"><div class="cname court-name-row">${nameHTML}${posDisplay}</div>${badge}</div>
   ${playerStatsHTML(p,role,{targetTime,remPP})}
-  ${foulDotsHTML(p.id, p.fouls)}
+  ${playerFooterHTML(p,role)}
 </div>`;
 }
 
@@ -4803,7 +4833,7 @@ function renderLineup(){
       ${pos?`<button type="button" class="pos-badge ${POS_COLOURS[+pos]||''}" aria-label="Position for ${escapeHTML(p.name)}" onclick="event.stopPropagation();openPosPicker(${p.id},'${onCourt?'court':'bench'}')">${pos}</button>`:''}
       </div></div>
       ${playerStatsHTML(p,onCourt?'court':'bench',forecast)}
-      ${foulDotsHTML(p.id,p.fouls)}
+      ${playerFooterHTML(p,onCourt?'court':'bench')}
       <span class="lineup-hint" ${hint?'':'aria-hidden="true"'}>${hint||'&nbsp;'}</span>
     </div>`;
   };
@@ -4847,7 +4877,18 @@ function lineupTimesHTML(){
 }
 
 // Refit single-line names after layout changes, and align the portrait bench cards.
+function fitSaraPlayedTimes(){
+  if(!CFG.saraMode)return;
+  document.querySelectorAll('.game .stat-played .sv,.lineup .stat-played .sv').forEach(timer=>{
+    timer.style.fontSize='';
+    const base=parseFloat(getComputedStyle(timer).fontSize);
+    for(let size=base;size>20&&timer.scrollWidth>timer.clientWidth;size--){
+      timer.style.fontSize=Math.max(20,size-1)+'px';
+    }
+  });
+}
 function syncCardHeights(){
+  fitSaraPlayedTimes();
   document.querySelectorAll('.game .player-label,.lineup .player-label').forEach(label=>{
     const name=label.querySelector('.player-name-text');
     label.style.fontSize='';
@@ -6714,6 +6755,8 @@ function renderSettings(){
   <div class="settings-body">
     <div class="s-sec">
       <div class="s-hdr">APPEARANCE</div>
+      <label class="sara-setting"><span>Sara Mode</span><input type="checkbox" role="switch" aria-label="Sara Mode" ${CFG.saraMode?'checked':''}
+        onchange="CFG.saraMode=this.checked;saveSettings();applyLayout()"></label>
       <div class="s-lbl">Game layout</div>
       <div class="theme-btns" role="group" aria-label="Game layout">
         ${[['auto','Auto'],['portrait','Portrait'],['landscape','Landscape']].map(([value,label])=>
